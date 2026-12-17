@@ -2,19 +2,20 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/app_theme.dart';
+import '../features/authentication/data/auth_repository.dart';
 import 'router/app_router.dart';
 
 class PrimeLifeDairyApp extends StatefulWidget {
-  final bool connected;
+  final AuthRepository? repository;
 
-  const PrimeLifeDairyApp({super.key, required this.connected});
+  const PrimeLifeDairyApp({super.key, required this.repository});
 
   @override
   State<PrimeLifeDairyApp> createState() => _PrimeLifeDairyAppState();
 }
 
 class _PrimeLifeDairyAppState extends State<PrimeLifeDairyApp> {
-  late final GoRouter _router = AppRouter.create(connected: widget.connected);
+  late final GoRouter _router = AppRouter.create(repository: widget.repository);
 
   @override
   void dispose() {

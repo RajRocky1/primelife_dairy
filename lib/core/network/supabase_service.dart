@@ -8,26 +8,27 @@ class SupabaseService {
 
   static SupabaseClient get client => Supabase.instance.client;
 
-  static Future<bool> initializeAndTest() async {
+  static Future<bool> initialize() async {
     try {
       AppConfig.validate();
 
       if (!AppConfig.isDevelopment) {
-        throw StateError('Development test only.');
+        throw StateError('Development environment required.');
       }
 
       await Supabase.initialize(
         url: AppConfig.supabaseUrl,
         publishableKey: AppConfig.supabasePublishableKey,
+        authOptions: const FlutterAuthClientOptions(
+          persistSession: false,
+          detectSessionInUri: false,
+        ),
       );
 
-      final response = await client
-          .rpc('primelife_connection_test')
-          .timeout(const Duration(seconds: 15));
-
-      return response == 'connected';
+      return true;
     } catch (error) {
-      debugPrint('Supabase connection test failed: ${error.runtimeType}');
+      debugPrint('Initialization failed: ${error.runtimeType}');
+
       return false;
     }
   }

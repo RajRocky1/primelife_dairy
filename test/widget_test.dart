@@ -1,21 +1,45 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:primelife_dairy/app/app.dart';
+import 'package:primelife_dairy/features/authentication/data/auth_repository.dart';
+import 'package:primelife_dairy/features/authentication/models/app_user.dart';
+
+class FakeAuthRepository implements AuthRepository {
+  @override
+  Future<AppUser> signIn({
+    required String email,
+    required String password,
+  }) async {
+    return const AppUser(
+      id: 'test-user',
+      fullName: 'Test Owner',
+      role: UserRole.owner,
+      isActive: true,
+    );
+  }
+
+  @override
+  Future<void> signOut() async {}
+}
 
 void main() {
-  testWidgets('Displays successful database connection', (tester) async {
-    await tester.pumpWidget(const PrimeLifeDairyApp(connected: true));
+  testWidgets('Displays login screen', (tester) async {
+    await tester.pumpWidget(
+      PrimeLifeDairyApp(repository: FakeAuthRepository()),
+    );
 
     await tester.pumpAndSettle();
 
     expect(find.text('PrimeLife Dairy'), findsOneWidget);
-    expect(find.text('Database connected successfully'), findsOneWidget);
+    expect(find.text('Email address'), findsOneWidget);
+    expect(find.text('Password'), findsOneWidget);
+    expect(find.text('Sign in'), findsOneWidget);
   });
 
-  testWidgets('Displays failed database connection', (tester) async {
-    await tester.pumpWidget(const PrimeLifeDairyApp(connected: false));
+  testWidgets('Displays initialization failure', (tester) async {
+    await tester.pumpWidget(const PrimeLifeDairyApp(repository: null));
 
     await tester.pumpAndSettle();
 
-    expect(find.text('Database connection failed'), findsOneWidget);
+    expect(find.text('Application initialization failed.'), findsOneWidget);
   });
 }

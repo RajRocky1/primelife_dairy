@@ -2,11 +2,18 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app/app.dart';
 import 'core/network/supabase_service.dart';
+import 'features/authentication/data/auth_repository.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  final connected = await SupabaseService.initializeAndTest();
+  final initialized = await SupabaseService.initialize();
 
-  runApp(PrimeLifeDairyApp(connected: connected));
+  runApp(
+    PrimeLifeDairyApp(
+      repository: initialized
+          ? SupabaseAuthRepository(SupabaseService.client)
+          : null,
+    ),
+  );
 }
