@@ -71,3 +71,8 @@ service-account*.json
 /config/prod.json
 .env
 .env.*
+
+# Supabase CLI and Node tools
+/node_modules/
+/supabase/.temp/
+/supabase/.branches/
