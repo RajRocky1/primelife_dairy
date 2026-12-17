@@ -19,6 +19,22 @@ class FakeAuthRepository implements AuthRepository {
 
   @override
   Future<void> signOut() async {}
+  @override
+  Future<MfaPreparation> prepareOwnerMfa() async {
+    return const MfaPreparation(
+      factors: [
+        MfaFactorOption(id: 'test-factor', label: 'Test authenticator'),
+      ],
+    );
+  }
+
+  @override
+  Future<String> verifyOwnerMfa({
+    required String factorId,
+    required String code,
+  }) async {
+    return 'PrimeLife Dairy';
+  }
 }
 
 void main() {

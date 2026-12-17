@@ -8,8 +8,29 @@ class AuthFailure implements Exception {
   const AuthFailure(this.message);
 }
 
+class MfaFactorOption {
+  final String id;
+  final String label;
+
+  const MfaFactorOption({required this.id, required this.label});
+}
+
+class MfaPreparation {
+  final List<MfaFactorOption> factors;
+  final String? setupSecret;
+
+  const MfaPreparation({required this.factors, this.setupSecret});
+}
+
 abstract interface class AuthRepository {
   Future<AppUser> signIn({required String email, required String password});
+
+  Future<MfaPreparation> prepareOwnerMfa();
+
+  Future<String> verifyOwnerMfa({
+    required String factorId,
+    required String code,
+  });
 
   Future<void> signOut();
 }
@@ -58,14 +79,103 @@ class SupabaseAuthRepository implements AuthRepository {
       rethrow;
     } on AuthException {
       await _clearSession();
-
       throw const AuthFailure(
         'Unable to sign in. Check your email and password.',
       );
     } catch (_) {
       await _clearSession();
-
       throw const AuthFailure('Unable to connect. Please try again.');
+    }
+  }
+
+  @override
+  Future<MfaPreparation> prepareOwnerMfa() async {
+    try {
+      final factors = await client.auth.mfa.listFactors();
+
+      // Returning user: use already verified authenticators.
+      if (factors.totp.isNotEmpty) {
+        return MfaPreparation(
+          factors: factors.totp.map((factor) {
+            return MfaFactorOption(
+              id: factor.id,
+              label: factor.friendlyName ?? 'Authenticator',
+            );
+          }).toList(),
+        );
+      }
+
+      // Remove only unfinished PrimeLife enrollment attempts.
+      for (final factor in factors.all) {
+        if (factor.factorType == FactorType.totp &&
+            factor.status == FactorStatus.unverified &&
+            factor.friendlyName == 'PrimeLife Dairy') {
+          await client.auth.mfa.unenroll(factor.id);
+        }
+      }
+
+      // First-time authenticator enrollment.
+      final enrollment = await client.auth.mfa.enroll(
+        factorType: FactorType.totp,
+        friendlyName: 'PrimeLife Dairy',
+        issuer: 'PrimeLife Dairy',
+      );
+
+      final totp = enrollment.totp;
+
+      if (totp == null) {
+        throw const AuthFailure('Unable to set up MFA.');
+      }
+
+      return MfaPreparation(
+        factors: [MfaFactorOption(id: enrollment.id, label: 'PrimeLife Dairy')],
+        setupSecret: totp.secret,
+      );
+    } on AuthFailure {
+      rethrow;
+    } catch (_) {
+      throw const AuthFailure(
+        'Unable to prepare two-factor authentication. Try again.',
+      );
+    }
+  }
+
+  @override
+  Future<String> verifyOwnerMfa({
+    required String factorId,
+    required String code,
+  }) async {
+    try {
+      await client.auth.mfa.challengeAndVerify(factorId: factorId, code: code);
+
+      final assurance = client.auth.mfa.getAuthenticatorAssuranceLevel();
+
+      if (assurance.currentLevel != AuthenticatorAssuranceLevels.aal2) {
+        throw const AuthFailure('Two-factor authentication was not completed.');
+      }
+
+      // Prove the database accepts the verified owner session.
+      final settings = await client
+          .from('business_settings')
+          .select('business_name')
+          .eq('id', 1)
+          .maybeSingle();
+
+      if (settings == null) {
+        throw const AuthFailure('Owner access has not been authorized.');
+      }
+
+      return settings['business_name'] as String;
+    } on AuthFailure {
+      rethrow;
+    } on AuthException {
+      throw const AuthFailure(
+        'Verification failed. Enter a fresh authenticator code.',
+      );
+    } catch (_) {
+      throw const AuthFailure(
+        'Unable to verify owner access. Please try again.',
+      );
     }
   }
 
@@ -75,7 +185,7 @@ class SupabaseAuthRepository implements AuthRepository {
         await signOut();
       }
     } catch (_) {
-      // Keep business screens inaccessible on failure.
+      // Do not expose protected screens.
     }
   }
 

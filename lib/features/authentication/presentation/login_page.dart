@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'owner_mfa_panel.dart';
 import '../data/auth_repository.dart';
 import '../models/app_user.dart';
 
@@ -258,17 +259,10 @@ class _LoginPageState extends State<LoginPage> {
 
   Widget _buildAccountStatus(ThemeData theme) {
     final user = _user!;
-    final isOwner = user.role == UserRole.owner;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Icon(
-          Icons.verified_user_outlined,
-          size: 56,
-          color: theme.colorScheme.primary,
-        ),
-        const SizedBox(height: 16),
         Text(
           'Welcome, ${user.fullName}',
           textAlign: TextAlign.center,
@@ -276,30 +270,30 @@ class _LoginPageState extends State<LoginPage> {
         ),
         const SizedBox(height: 8),
         Text('Account role: ${user.role.name}', textAlign: TextAlign.center),
-        const SizedBox(height: 20),
-        Text(
-          isOwner
-              ? 'Two-factor authentication required'
-              : 'Account verified successfully',
-          textAlign: TextAlign.center,
-          style: theme.textTheme.titleMedium,
-        ),
-        const SizedBox(height: 8),
-        Text(
-          isOwner
-              ? 'Your owner dashboard remains locked until MFA verification.'
-              : 'Your dashboard will be available in the next development stage.',
-          textAlign: TextAlign.center,
-        ),
+        const SizedBox(height: 24),
+
+        if (user.role == UserRole.owner)
+          OwnerMfaPanel(
+            repository: widget.repository,
+            onSignOut: _logout,
+            signingOut: _loading,
+          )
+        else ...[
+          const Text(
+            'Account verified successfully',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 24),
+          OutlinedButton(
+            onPressed: _loading ? null : _logout,
+            child: const Text('Sign out'),
+          ),
+        ],
+
         if (_error != null) ...[
           const SizedBox(height: 12),
           Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
         ],
-        const SizedBox(height: 24),
-        OutlinedButton(
-          onPressed: _loading ? null : _logout,
-          child: const Text('Sign out'),
-        ),
       ],
     );
   }
