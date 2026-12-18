@@ -7,7 +7,7 @@ class OwnerMfaPanel extends StatefulWidget {
   final AuthRepository repository;
   final Future<void> Function() onSignOut;
   final bool signingOut;
-  final VoidCallback? onVerified;
+  final ValueChanged<String>? onVerified;
 
   const OwnerMfaPanel({
     super.key,
@@ -49,7 +49,7 @@ class _OwnerMfaPanelState extends State<OwnerMfaPanel> {
         setState(() {
           _verifiedBusiness = business;
         });
-        widget.onVerified?.call();
+        widget.onVerified?.call(business);
       }
     } on AuthFailure catch (error) {
       if (mounted) {
@@ -148,7 +148,7 @@ class _OwnerMfaPanelState extends State<OwnerMfaPanel> {
         _preparation = null;
         _selectedFactor = null;
       });
-      widget.onVerified?.call();
+      widget.onVerified?.call(business);
     } on AuthFailure catch (error) {
       if (!mounted) return;
 

@@ -10,6 +10,7 @@ class AppLockGate extends StatefulWidget {
   final Future<bool> Function() validateSession;
   final Future<void> Function() onSignOut;
   final bool signingOut;
+  final String? signOutError;
 
   const AppLockGate({
     super.key,
@@ -18,6 +19,7 @@ class AppLockGate extends StatefulWidget {
     required this.validateSession,
     required this.onSignOut,
     required this.signingOut,
+    this.signOutError,
   });
 
   @override
@@ -26,12 +28,10 @@ class AppLockGate extends StatefulWidget {
 
 class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   final _service = AppLockService();
-
   Timer? _inactivityTimer;
 
   late bool _locked;
   late bool _hasUnlocked;
-
   bool _unlocking = false;
   int _lifecycleVersion = 0;
   String? _error;
@@ -40,17 +40,18 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   void initState() {
     super.initState();
 
-    _locked = widget.initiallyLocked;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _locked =
+        widget.initiallyLocked ||
+        (lifecycle != null && lifecycle != AppLifecycleState.resumed);
     _hasUnlocked = !_locked;
 
     WidgetsBinding.instance.addObserver(this);
-
     _recordActivity();
   }
 
   void _recordActivity() {
     _inactivityTimer?.cancel();
-
     if (!_locked) {
       _inactivityTimer = Timer(const Duration(minutes: 5), _lock);
     }
@@ -58,7 +59,6 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
 
   void _lock() {
     _inactivityTimer?.cancel();
-
     if (!mounted || _locked) return;
 
     FocusManager.instance.primaryFocus?.unfocus();
@@ -89,7 +89,6 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
       final authenticated = await _service.authenticate();
 
       if (!mounted) return;
-
       if (!authenticated) {
         setState(() {
           _error = 'Unlock unsuccessful. Please try again.';
@@ -98,11 +97,9 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
       }
 
       final lifecycleVersion = _lifecycleVersion;
-
       final valid = await widget.validateSession();
 
       if (!mounted) return;
-
       if (!valid) {
         setState(() {
           _error = 'Session verification failed. Sign out or retry.';
@@ -145,10 +142,10 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    // The lock now covers the complete authenticated screen, including
+    // its app bar and bottom navigation. Retain state only after unlock.
+    return Stack(
+      fit: StackFit.expand,
       children: [
         if (_hasUnlocked)
           Offstage(
@@ -175,40 +172,77 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
               ),
             ),
           ),
-        if (_locked) ...[
-          Icon(Icons.fingerprint, size: 80, color: theme.colorScheme.primary),
-          const SizedBox(height: 20),
-          Text(
-            'Application locked',
-            style: theme.textTheme.titleLarge,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            'Unlock using your fingerprint or device PIN.',
-            textAlign: TextAlign.center,
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: 16),
-            Text(
-              _error!,
-              style: TextStyle(color: theme.colorScheme.error),
-              textAlign: TextAlign.center,
-            ),
-          ],
-          const SizedBox(height: 24),
-          FilledButton(
-            onPressed: _unlocking || widget.signingOut ? null : _unlock,
-            child: Text(_unlocking ? 'Verifying...' : 'Unlock'),
-          ),
-          OutlinedButton(
-            onPressed: _unlocking || widget.signingOut
-                ? null
-                : widget.onSignOut,
-            child: const Text('Sign out'),
-          ),
-        ],
+        if (_locked) _buildLockScreen(context),
       ],
+    );
+  }
+
+  Widget _buildLockScreen(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Icon(
+                        Icons.fingerprint,
+                        size: 80,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const SizedBox(height: 20),
+                      Text(
+                        'Application locked',
+                        style: theme.textTheme.titleLarge,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Unlock using your fingerprint or device PIN.',
+                        textAlign: TextAlign.center,
+                      ),
+                      if (_error != null || widget.signOutError != null) ...[
+                        const SizedBox(height: 16),
+                        Text(
+                          _error ?? widget.signOutError!,
+                          style: TextStyle(color: theme.colorScheme.error),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                      const SizedBox(height: 24),
+                      FilledButton(
+                        key: const Key('unlockButton'),
+                        onPressed: _unlocking || widget.signingOut
+                            ? null
+                            : _unlock,
+                        child: Text(_unlocking ? 'Verifying...' : 'Unlock'),
+                      ),
+                      OutlinedButton(
+                        onPressed: _unlocking || widget.signingOut
+                            ? null
+                            : widget.onSignOut,
+                        child: Text(
+                          widget.signingOut ? 'Signing out...' : 'Sign out',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

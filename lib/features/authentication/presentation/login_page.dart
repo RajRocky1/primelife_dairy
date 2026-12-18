@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/security/app_lock_gate.dart';
+import '../../dashboard/presentation/owner_dashboard.dart';
+import '../../staff/data/staff_repository.dart';
 import 'owner_mfa_panel.dart';
 import '../data/auth_repository.dart';
 import '../models/app_user.dart';
@@ -27,7 +29,14 @@ class _LoginPageState extends State<LoginPage> {
   String? _error;
   AppUser? _user;
   bool _restoredSession = false;
-  bool _ownerMfaVerified = false;
+  String? _ownerBusinessName;
+
+  late final StaffRepository? _staffRepository =
+      widget.repository is SupabaseAuthRepository
+      ? SupabaseStaffRepository(
+          (widget.repository as SupabaseAuthRepository).client,
+        )
+      : null;
 
   @override
   void initState() {
@@ -50,7 +59,7 @@ class _LoginPageState extends State<LoginPage> {
       setState(() {
         _user = user;
         _restoredSession = user != null;
-        _ownerMfaVerified = false;
+        _ownerBusinessName = null;
       });
     } on AuthFailure catch (error) {
       if (!mounted) return;
@@ -88,15 +97,17 @@ class _LoginPageState extends State<LoginPage> {
       return false;
     }
 
-    if (previousUser.role == UserRole.owner && _ownerMfaVerified) {
-      final business = await widget.repository.restoreVerifiedOwnerAccess();
-      if (business == null) return false;
+    var businessName = _ownerBusinessName;
+    if (previousUser.role == UserRole.owner && businessName != null) {
+      businessName = await widget.repository.restoreVerifiedOwnerAccess();
+      if (businessName == null) return false;
     }
 
     if (!mounted || _loading || _user?.id != previousUser.id) return false;
 
     setState(() {
       _user = refreshedUser;
+      if (businessName != null) _ownerBusinessName = businessName;
       _error = null;
     });
     return true;
@@ -127,16 +138,7 @@ class _LoginPageState extends State<LoginPage> {
       );
     }
 
-    if (_user == null) return _buildLoginForm(theme);
-
-    return AppLockGate(
-      key: ValueKey(_user!.id),
-      initiallyLocked: _restoredSession,
-      validateSession: _validateUnlock,
-      onSignOut: _logout,
-      signingOut: _loading,
-      child: _buildAccountStatus(theme),
-    );
+    return _buildLoginForm(theme);
   }
 
   @override
@@ -171,7 +173,7 @@ class _LoginPageState extends State<LoginPage> {
       setState(() {
         _user = user;
         _restoredSession = false;
-        _ownerMfaVerified = false;
+        _ownerBusinessName = null;
       });
     } on AuthFailure catch (error) {
       if (!mounted) return;
@@ -210,7 +212,7 @@ class _LoginPageState extends State<LoginPage> {
       setState(() {
         _user = null;
         _restoredSession = false;
-        _ownerMfaVerified = false;
+        _ownerBusinessName = null;
         _restoreError = null;
       });
     } catch (_) {
@@ -232,6 +234,34 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
+    final user = _user;
+    if (_restoring || _restoreError != null || user == null) {
+      return _buildAuthShell(theme, _buildContent(theme));
+    }
+
+    final businessName = _ownerBusinessName;
+
+    return AppLockGate(
+      key: ValueKey(user.id),
+      initiallyLocked: _restoredSession,
+      validateSession: _validateUnlock,
+      onSignOut: _logout,
+      signingOut: _loading,
+      signOutError: _error,
+      child: user.role == UserRole.owner && businessName != null
+          ? OwnerDashboard(
+              user: user,
+              businessName: businessName,
+              onSignOut: _logout,
+              signingOut: _loading,
+              error: _error,
+              staffRepository: _staffRepository,
+            )
+          : _buildAuthShell(theme, _buildAccountStatus(theme)),
+    );
+  }
+
+  Widget _buildAuthShell(ThemeData theme, Widget content) {
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -263,13 +293,17 @@ class _LoginPageState extends State<LoginPage> {
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 8),
-                  const Text('Sign in to your assigned account'),
+                  Text(
+                    _user == null
+                        ? 'Sign in to your assigned account'
+                        : 'Secure access',
+                  ),
                   const SizedBox(height: 28),
                   Card(
                     margin: EdgeInsets.zero,
                     child: Padding(
                       padding: const EdgeInsets.all(24),
-                      child: _buildContent(theme),
+                      child: content,
                     ),
                   ),
                 ],
@@ -397,8 +431,11 @@ class _LoginPageState extends State<LoginPage> {
             repository: widget.repository,
             onSignOut: _logout,
             signingOut: _loading,
-            onVerified: () {
-              _ownerMfaVerified = true;
+            onVerified: (businessName) {
+              if (!mounted || _user?.role != UserRole.owner) return;
+              setState(() {
+                _ownerBusinessName = businessName;
+              });
             },
           )
         else ...[
