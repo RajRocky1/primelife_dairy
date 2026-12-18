@@ -7,12 +7,14 @@ class OwnerMfaPanel extends StatefulWidget {
   final AuthRepository repository;
   final Future<void> Function() onSignOut;
   final bool signingOut;
+  final VoidCallback? onVerified;
 
   const OwnerMfaPanel({
     super.key,
     required this.repository,
     required this.onSignOut,
     required this.signingOut,
+    this.onVerified,
   });
 
   @override
@@ -27,8 +29,48 @@ class _OwnerMfaPanelState extends State<OwnerMfaPanel> {
   String? _verifiedBusiness;
   String? _error;
   bool _loading = false;
+  bool _checkingSavedAccess = true;
 
-  bool get _busy => _loading || widget.signingOut;
+  bool get _busy => _loading || _checkingSavedAccess || widget.signingOut;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreVerifiedAccess();
+  }
+
+  Future<void> _restoreVerifiedAccess() async {
+    try {
+      final business = await widget.repository.restoreVerifiedOwnerAccess();
+
+      if (!mounted) return;
+
+      if (business != null) {
+        setState(() {
+          _verifiedBusiness = business;
+        });
+        widget.onVerified?.call();
+      }
+    } on AuthFailure catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = error.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error = 'Unable to verify saved owner access. Please try again.';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _checkingSavedAccess = false;
+        });
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -48,6 +90,10 @@ class _OwnerMfaPanelState extends State<OwnerMfaPanel> {
       final preparation = await widget.repository.prepareOwnerMfa();
 
       if (!mounted) return;
+
+      if (preparation.factors.isEmpty) {
+        throw const AuthFailure('No authenticator is available.');
+      }
 
       setState(() {
         _preparation = preparation;
@@ -100,7 +146,9 @@ class _OwnerMfaPanelState extends State<OwnerMfaPanel> {
       setState(() {
         _verifiedBusiness = business;
         _preparation = null;
+        _selectedFactor = null;
       });
+      widget.onVerified?.call();
     } on AuthFailure catch (error) {
       if (!mounted) return;
 
@@ -126,7 +174,11 @@ class _OwnerMfaPanelState extends State<OwnerMfaPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_verifiedBusiness != null) ...[
+        if (_checkingSavedAccess) ...[
+          const Center(child: CircularProgressIndicator()),
+          const SizedBox(height: 16),
+          const Text('Checking owner access...', textAlign: TextAlign.center),
+        ] else if (_verifiedBusiness != null) ...[
           Icon(
             Icons.verified_user_rounded,
             size: 56,

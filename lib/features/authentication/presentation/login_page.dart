@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/security/app_lock_gate.dart';
 import 'owner_mfa_panel.dart';
 import '../data/auth_repository.dart';
 import '../models/app_user.dart';
@@ -21,8 +22,122 @@ class _LoginPageState extends State<LoginPage> {
   bool _hidePassword = true;
   bool _loading = false;
 
+  bool _restoring = true;
+  String? _restoreError;
   String? _error;
   AppUser? _user;
+  bool _restoredSession = false;
+  bool _ownerMfaVerified = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreSession();
+  }
+
+  Future<void> _restoreSession() async {
+    setState(() {
+      _restoring = true;
+      _restoreError = null;
+      _error = null;
+    });
+
+    try {
+      final user = await widget.repository.restoreSession();
+
+      if (!mounted) return;
+
+      setState(() {
+        _user = user;
+        _restoredSession = user != null;
+        _ownerMfaVerified = false;
+      });
+    } on AuthFailure catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        _restoreError = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+
+      setState(() {
+        _restoreError = 'Session verification failed.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _restoring = false;
+        });
+      }
+    }
+  }
+
+  Future<bool> _validateUnlock() async {
+    final previousUser = _user;
+    if (previousUser == null || _loading) return false;
+
+    final refreshedUser = await widget.repository.restoreSession();
+    if (!mounted ||
+        _loading ||
+        _user?.id != previousUser.id ||
+        refreshedUser == null ||
+        refreshedUser.id != previousUser.id ||
+        refreshedUser.role != previousUser.role ||
+        !refreshedUser.isActive) {
+      return false;
+    }
+
+    if (previousUser.role == UserRole.owner && _ownerMfaVerified) {
+      final business = await widget.repository.restoreVerifiedOwnerAccess();
+      if (business == null) return false;
+    }
+
+    if (!mounted || _loading || _user?.id != previousUser.id) return false;
+
+    setState(() {
+      _user = refreshedUser;
+      _error = null;
+    });
+    return true;
+  }
+
+  Widget _buildContent(ThemeData theme) {
+    if (_restoring) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_restoreError != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(_restoreError!, textAlign: TextAlign.center),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: _loading ? null : _restoreSession,
+            child: const Text('Retry'),
+          ),
+          OutlinedButton(
+            onPressed: _loading ? null : _logout,
+            child: const Text('Sign out'),
+          ),
+          if (_error != null)
+            Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+        ],
+      );
+    }
+
+    if (_user == null) return _buildLoginForm(theme);
+
+    return AppLockGate(
+      key: ValueKey(_user!.id),
+      initiallyLocked: _restoredSession,
+      validateSession: _validateUnlock,
+      onSignOut: _logout,
+      signingOut: _loading,
+      child: _buildAccountStatus(theme),
+    );
+  }
 
   @override
   void dispose() {
@@ -55,6 +170,8 @@ class _LoginPageState extends State<LoginPage> {
 
       setState(() {
         _user = user;
+        _restoredSession = false;
+        _ownerMfaVerified = false;
       });
     } on AuthFailure catch (error) {
       if (!mounted) return;
@@ -78,6 +195,8 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _logout() async {
+    if (_loading) return;
+
     setState(() {
       _loading = true;
       _error = null;
@@ -90,6 +209,9 @@ class _LoginPageState extends State<LoginPage> {
 
       setState(() {
         _user = null;
+        _restoredSession = false;
+        _ownerMfaVerified = false;
+        _restoreError = null;
       });
     } catch (_) {
       if (!mounted) return;
@@ -147,9 +269,7 @@ class _LoginPageState extends State<LoginPage> {
                     margin: EdgeInsets.zero,
                     child: Padding(
                       padding: const EdgeInsets.all(24),
-                      child: _user == null
-                          ? _buildLoginForm(theme)
-                          : _buildAccountStatus(theme),
+                      child: _buildContent(theme),
                     ),
                   ),
                 ],
@@ -277,6 +397,9 @@ class _LoginPageState extends State<LoginPage> {
             repository: widget.repository,
             onSignOut: _logout,
             signingOut: _loading,
+            onVerified: () {
+              _ownerMfaVerified = true;
+            },
           )
         else ...[
           const Text(

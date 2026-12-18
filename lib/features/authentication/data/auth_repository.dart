@@ -24,7 +24,8 @@ class MfaPreparation {
 
 abstract interface class AuthRepository {
   Future<AppUser> signIn({required String email, required String password});
-
+  Future<AppUser?> restoreSession();
+  Future<String?> restoreVerifiedOwnerAccess();
   Future<MfaPreparation> prepareOwnerMfa();
 
   Future<String> verifyOwnerMfa({
@@ -154,24 +155,63 @@ class SupabaseAuthRepository implements AuthRepository {
         throw const AuthFailure('Two-factor authentication was not completed.');
       }
 
-      // Prove the database accepts the verified owner session.
-      final settings = await client
-          .from('business_settings')
-          .select('business_name')
-          .eq('id', 1)
-          .maybeSingle();
-
-      if (settings == null) {
+      final business = await restoreVerifiedOwnerAccess();
+      if (business == null) {
         throw const AuthFailure('Owner access has not been authorized.');
       }
 
-      return settings['business_name'] as String;
+      return business;
     } on AuthFailure {
       rethrow;
     } on AuthException {
       throw const AuthFailure(
         'Verification failed. Enter a fresh authenticator code.',
       );
+    } catch (_) {
+      throw const AuthFailure(
+        'Unable to verify owner access. Please try again.',
+      );
+    }
+  }
+
+  @override
+  Future<String?> restoreVerifiedOwnerAccess() async {
+    try {
+      final session = client.auth.currentSession;
+      if (session == null) return null;
+
+      final assurance = client.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (assurance.currentLevel != AuthenticatorAssuranceLevels.aal2) {
+        return null;
+      }
+
+      final data = await client
+          .from('user_profiles')
+          .select('user_id, full_name, role, is_active')
+          .eq('user_id', session.user.id)
+          .maybeSingle();
+
+      if (data == null) return null;
+
+      final profile = AppUser.fromJson(data);
+      if (!profile.isActive || profile.role != UserRole.owner) {
+        return null;
+      }
+
+      // Confirm that the server's RLS policies still authorize owner access.
+      final settings = await client
+          .from('business_settings')
+          .select('business_name')
+          .eq('id', 1)
+          .maybeSingle();
+
+      if (client.auth.currentSession?.user.id != session.user.id ||
+          client.auth.mfa.getAuthenticatorAssuranceLevel().currentLevel !=
+              AuthenticatorAssuranceLevels.aal2) {
+        return null;
+      }
+
+      return settings?['business_name'] as String?;
     } catch (_) {
       throw const AuthFailure(
         'Unable to verify owner access. Please try again.',
@@ -190,7 +230,55 @@ class SupabaseAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<void> signOut() {
-    return client.auth.signOut(scope: SignOutScope.local);
+  Future<AppUser?> restoreSession() async {
+    if (client.auth.currentSession == null) {
+      return null;
+    }
+
+    try {
+      final response = await client.auth.refreshSession();
+
+      final user = response.user;
+
+      if (user == null || response.session == null) {
+        await signOut();
+        return null;
+      }
+
+      final data = await client
+          .from('user_profiles')
+          .select('user_id, full_name, role, is_active')
+          .eq('user_id', user.id)
+          .maybeSingle();
+
+      if (data == null) {
+        await signOut();
+        return null;
+      }
+
+      final profile = AppUser.fromJson(data);
+
+      if (!profile.isActive) {
+        await signOut();
+        return null;
+      }
+
+      return profile;
+    } catch (_) {
+      if (client.auth.currentSession == null) {
+        return null;
+      }
+
+      throw const AuthFailure(
+        'Unable to verify your saved session. Retry or sign out.',
+      );
+    }
+  }
+
+  @override
+  Future<void> signOut() async {
+    if (client.auth.currentSession != null) {
+      await client.auth.signOut(scope: SignOutScope.local);
+    }
   }
 }

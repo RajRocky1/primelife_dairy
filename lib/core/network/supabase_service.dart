@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config/app_config.dart';
+import '../security/secure_session_storage.dart';
 
 class SupabaseService {
   SupabaseService._();
@@ -16,12 +17,18 @@ class SupabaseService {
         throw StateError('Development environment required.');
       }
 
+      final projectHost = Uri.parse(AppConfig.supabaseUrl).host;
+
       await Supabase.initialize(
         url: AppConfig.supabaseUrl,
         publishableKey: AppConfig.supabasePublishableKey,
-        authOptions: const FlutterAuthClientOptions(
-          persistSession: false,
+        authOptions: FlutterAuthClientOptions(
+          persistSession: true,
           detectSessionInUri: false,
+          localStorage: SecureSessionStorage(
+            sessionKey:
+                'primelife.${AppConfig.environment}.$projectHost.session',
+          ),
         ),
       );
 
