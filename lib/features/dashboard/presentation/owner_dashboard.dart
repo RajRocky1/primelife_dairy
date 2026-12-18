@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../authentication/models/app_user.dart';
+import '../../customers/data/customer_repository.dart';
+import '../../customers/presentation/customer_registration_page.dart';
 import '../../staff/data/staff_repository.dart';
 import '../../staff/presentation/staff_management_page.dart';
 
@@ -90,6 +92,7 @@ class OwnerDashboard extends StatefulWidget {
   final bool signingOut;
   final String? error;
   final StaffRepository? staffRepository;
+  final CustomerRepository? customerRepository;
 
   const OwnerDashboard({
     super.key,
@@ -99,6 +102,7 @@ class OwnerDashboard extends StatefulWidget {
     required this.signingOut,
     this.error,
     this.staffRepository,
+    this.customerRepository,
   });
 
   @override
@@ -110,6 +114,8 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   OwnerModule? _openedModule;
   bool _showAccount = false;
   bool _staffBusy = false;
+  bool _customerBusy = false;
+  bool get _busy => _staffBusy || _customerBusy;
 
   static const _operations = [
     OwnerModule.customers,
@@ -135,7 +141,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   ];
 
   void _selectTab(int index) {
-    if (_staffBusy) return;
+    if (_busy) {
+      return;
+    }
     setState(() {
       _tab = index;
       _openedModule = null;
@@ -144,7 +152,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   }
 
   void _openModule(OwnerModule module) {
-    if (_staffBusy) return;
+    if (_busy) {
+      return;
+    }
     setState(() {
       _openedModule = module;
       _showAccount = false;
@@ -152,7 +162,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   }
 
   void _closeDetail() {
-    if (_staffBusy) return;
+    if (_busy) {
+      return;
+    }
     setState(() {
       _openedModule = null;
       _showAccount = false;
@@ -160,7 +172,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   }
 
   void _openAccount() {
-    if (_staffBusy) return;
+    if (_busy) {
+      return;
+    }
     setState(() {
       _openedModule = null;
       _showAccount = true;
@@ -178,9 +192,11 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     // Keep every owner screen inside this widget and its AppLockGate.
     // No sensitive routes are pushed above the lock.
     return PopScope(
-      canPop: !detail && !_staffBusy,
+      canPop: !detail && !_busy,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop && detail && !_staffBusy) _closeDetail();
+        if (!didPop && detail && !_busy) {
+          _closeDetail();
+        }
       },
       child: Scaffold(
         appBar: AppBar(
@@ -188,7 +204,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
           leading: detail
               ? IconButton(
                   tooltip: 'Back',
-                  onPressed: _staffBusy ? null : _closeDetail,
+                  onPressed: _busy ? null : _closeDetail,
                   icon: const Icon(Icons.arrow_back),
                 )
               : Padding(
@@ -217,7 +233,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
               IconButton(
                 key: const Key('ownerAccountButton'),
                 tooltip: 'My account',
-                onPressed: _staffBusy ? null : _openAccount,
+                onPressed: _busy ? null : _openAccount,
                 icon: const Icon(Icons.account_circle_outlined, size: 30),
               ),
             const SizedBox(width: 8),
@@ -238,7 +254,20 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                           ? StaffManagementPage(
                               repository: widget.staffRepository!,
                               onBusyChanged: (busy) {
-                                if (mounted) setState(() => _staffBusy = busy);
+                                if (mounted) {
+                                  setState(() => _staffBusy = busy);
+                                }
+                              },
+                            )
+                          : _openedModule == OwnerModule.customers &&
+                                widget.customerRepository != null
+                          ? CustomerRegistrationPage(
+                              repository: widget.customerRepository!,
+                              canSetFinancialTerms: true,
+                              onBusyChanged: (busy) {
+                                if (mounted) {
+                                  setState(() => _customerBusy = busy);
+                                }
                               },
                             )
                           : _modulePage(context, _openedModule!)
@@ -249,7 +278,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
         ),
         bottomNavigationBar: NavigationBar(
           selectedIndex: _tab,
-          onDestinationSelected: _staffBusy ? null : _selectTab,
+          onDestinationSelected: _busy ? null : _selectTab,
           destinations: const [
             NavigationDestination(
               icon: Icon(Icons.home_outlined),
@@ -505,6 +534,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
         subtitle: Text(
           module == OwnerModule.staff && widget.staffRepository != null
               ? 'Manage staff access'
+              : module == OwnerModule.customers &&
+                    widget.customerRepository != null
+              ? 'Register customers'
               : 'Not connected yet',
         ),
         trailing: const Icon(Icons.chevron_right),

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../authentication/models/app_user.dart';
+import '../../customers/data/customer_repository.dart';
+import '../../customers/presentation/customer_registration_page.dart';
 import '../data/staff_access_repository.dart';
 
 enum StaffModule {
@@ -51,6 +53,7 @@ enum StaffModule {
 class StaffDashboard extends StatefulWidget {
   final AppUser user;
   final StaffAccessRepository repository;
+  final CustomerRepository? customerRepository;
   // Refreshed by the parent each time the device lock is successfully unlocked.
   final StaffAccessSnapshot? verifiedAccess;
   final Future<void> Function() onSignOut;
@@ -61,6 +64,7 @@ class StaffDashboard extends StatefulWidget {
     super.key,
     required this.user,
     required this.repository,
+    this.customerRepository,
     this.verifiedAccess,
     required this.onSignOut,
     required this.signingOut,
@@ -77,6 +81,7 @@ class _StaffDashboardState extends State<StaffDashboard> {
   int _tab = 0;
   int _requestId = 0;
   bool _refreshing = false;
+  bool _customerBusy = false;
   bool _visible = true;
   String? _error;
   DateTime? _checkedAt;
@@ -124,10 +129,17 @@ class _StaffDashboardState extends State<StaffDashboard> {
 
   void _accept(StaffAccessSnapshot? value) {
     if (value == null ||
+        !value.allows('customers.create') ||
+        _access?.allows('customers.update') !=
+            value.allows('customers.update')) {
+      _customerBusy = false;
+    }
+    if (value == null ||
         value.userId != widget.user.id ||
         widget.user.role != UserRole.staff ||
         !widget.user.isActive) {
       _access = null;
+      _customerBusy = false;
       _selected = null;
       _checkedAt = null;
       _error =
@@ -158,6 +170,7 @@ class _StaffDashboardState extends State<StaffDashboard> {
       // Never continue showing cached business information after a failed check.
       setState(() {
         _access = null;
+        _customerBusy = false;
         _selected = null;
         _checkedAt = null;
         _error = 'Unable to verify staff permissions. Check your connection and retry.';
@@ -182,9 +195,13 @@ class _StaffDashboardState extends State<StaffDashboard> {
     setState(() => _selected = module);
   }
 
-  void _closeDetail() => setState(() => _selected = null);
+  void _closeDetail() {
+    if (_customerBusy) return;
+    setState(() => _selected = null);
+  }
 
   void _selectTab(int value) {
+    if (_customerBusy) return;
     setState(() {
       _tab = value;
       _selected = null;
@@ -210,7 +227,7 @@ class _StaffDashboardState extends State<StaffDashboard> {
           leading: detail
               ? IconButton(
                   tooltip: 'Back',
-                  onPressed: _closeDetail,
+                  onPressed: _customerBusy ? null : _closeDetail,
                   icon: const Icon(Icons.arrow_back),
                 )
               : Padding(
@@ -262,7 +279,7 @@ class _StaffDashboardState extends State<StaffDashboard> {
             ? null
             : NavigationBar(
                 selectedIndex: _tab,
-                onDestinationSelected: _selectTab,
+                onDestinationSelected: _customerBusy ? null : _selectTab,
                 destinations: const [
                   NavigationDestination(
                     icon: Icon(Icons.home_outlined),
@@ -473,6 +490,18 @@ class _StaffDashboardState extends State<StaffDashboard> {
     StaffModule module,
   ) {
     if (!module.isAllowed(access)) return _unavailable(context);
+    if (module == StaffModule.customers &&
+        access.allows('customers.create') &&
+        widget.customerRepository != null) {
+      return CustomerRegistrationPage(
+        key: ValueKey(access.allows('customers.update')),
+        repository: widget.customerRepository!,
+        canSetFinancialTerms: access.allows('customers.update'),
+        onBusyChanged: (busy) {
+          if (mounted) setState(() => _customerBusy = busy);
+        },
+      );
+    }
     final settings =
         module == StaffModule.business && access.allows('business.read')
         ? access.businessSettings

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/security/app_lock_gate.dart';
 import '../../dashboard/presentation/owner_dashboard.dart';
+import '../../customers/data/customer_repository.dart';
 import '../../staff/data/staff_repository.dart';
 import '../../staff/data/staff_access_repository.dart';
 import '../../staff/presentation/staff_dashboard.dart';
@@ -33,6 +34,13 @@ class _LoginPageState extends State<LoginPage> {
   bool _restoredSession = false;
   String? _ownerBusinessName;
   StaffAccessSnapshot? _staffVerifiedAccess;
+
+  late final CustomerRepository? _customerRepository =
+      widget.repository is SupabaseAuthRepository
+      ? SupabaseCustomerRepository(
+          (widget.repository as SupabaseAuthRepository).client,
+        )
+      : null;
 
   late final StaffAccessRepository? _staffAccessRepository =
       widget.repository is SupabaseAuthRepository
@@ -280,12 +288,14 @@ class _LoginPageState extends State<LoginPage> {
               signingOut: _loading,
               error: _error,
               staffRepository: _staffRepository,
+              customerRepository: _customerRepository,
             )
           : user.role == UserRole.staff && _staffAccessRepository != null
           ? StaffDashboard(
               user: user,
               repository: _staffAccessRepository,
               verifiedAccess: _staffVerifiedAccess,
+              customerRepository: _customerRepository,
               onSignOut: _logout,
               signingOut: _loading,
               signOutError: _error,
