@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/security/app_lock_gate.dart';
 import '../../dashboard/presentation/owner_dashboard.dart';
 import '../../staff/data/staff_repository.dart';
+import '../../staff/data/staff_access_repository.dart';
+import '../../staff/presentation/staff_dashboard.dart';
 import 'owner_mfa_panel.dart';
 import '../data/auth_repository.dart';
 import '../models/app_user.dart';
@@ -30,6 +32,14 @@ class _LoginPageState extends State<LoginPage> {
   AppUser? _user;
   bool _restoredSession = false;
   String? _ownerBusinessName;
+  StaffAccessSnapshot? _staffVerifiedAccess;
+
+  late final StaffAccessRepository? _staffAccessRepository =
+      widget.repository is SupabaseAuthRepository
+      ? SupabaseStaffAccessRepository(
+          (widget.repository as SupabaseAuthRepository).client,
+        )
+      : null;
 
   late final StaffRepository? _staffRepository =
       widget.repository is SupabaseAuthRepository
@@ -60,6 +70,7 @@ class _LoginPageState extends State<LoginPage> {
         _user = user;
         _restoredSession = user != null;
         _ownerBusinessName = null;
+        _staffVerifiedAccess = null;
       });
     } on AuthFailure catch (error) {
       if (!mounted) return;
@@ -103,10 +114,21 @@ class _LoginPageState extends State<LoginPage> {
       if (businessName == null) return false;
     }
 
+    StaffAccessSnapshot? refreshedStaffAccess;
+    if (previousUser.role == UserRole.staff) {
+      final repository = _staffAccessRepository;
+      if (repository == null) return false;
+      refreshedStaffAccess = await repository.loadAccess(previousUser.id);
+      if (refreshedStaffAccess == null) return false;
+    }
+
     if (!mounted || _loading || _user?.id != previousUser.id) return false;
 
     setState(() {
       _user = refreshedUser;
+      if (refreshedStaffAccess != null) {
+        _staffVerifiedAccess = refreshedStaffAccess;
+      }
       if (businessName != null) _ownerBusinessName = businessName;
       _error = null;
     });
@@ -174,6 +196,7 @@ class _LoginPageState extends State<LoginPage> {
         _user = user;
         _restoredSession = false;
         _ownerBusinessName = null;
+        _staffVerifiedAccess = null;
       });
     } on AuthFailure catch (error) {
       if (!mounted) return;
@@ -213,6 +236,7 @@ class _LoginPageState extends State<LoginPage> {
         _user = null;
         _restoredSession = false;
         _ownerBusinessName = null;
+        _staffVerifiedAccess = null;
         _restoreError = null;
       });
     } catch (_) {
@@ -256,6 +280,15 @@ class _LoginPageState extends State<LoginPage> {
               signingOut: _loading,
               error: _error,
               staffRepository: _staffRepository,
+            )
+          : user.role == UserRole.staff && _staffAccessRepository != null
+          ? StaffDashboard(
+              user: user,
+              repository: _staffAccessRepository,
+              verifiedAccess: _staffVerifiedAccess,
+              onSignOut: _logout,
+              signingOut: _loading,
+              signOutError: _error,
             )
           : _buildAuthShell(theme, _buildAccountStatus(theme)),
     );
